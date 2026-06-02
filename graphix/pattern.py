@@ -1771,6 +1771,66 @@ class Pattern:
         self.__output_nodes = pattern.__output_nodes
         return self
 
+    def relabel_nodes(pattern: Pattern, copy: bool = False) -> Pattern:
+        """Relabel pattern nodes to a contiguous range.
+
+        After optimization passes such as ``remove_pauli_measurements()``,
+        node labels may become sparse. For example::
+
+            {6, 7, 19, 21}
+
+        becomes::
+
+            {0, 1, 2, 3}
+
+        while preserving all command dependencies and the input/output
+        node sets.
+
+        Parameters
+        ----------
+        pattern
+            Input pattern.
+        copy : bool, optional
+            If ``True``, the current pattern remains unchanged and a
+            relabeled copy is returned. The default is ``False``, meaning
+            that changes are performed in place.
+
+        Returns
+        -------
+        Pattern
+            The relabeled pattern.
+        """
+        if copy:
+            pattern = copy.deepcopy(pattern)
+
+        relabel = {node: i for i, node in enumerate(sorted(pattern.extract_nodes()))}
+
+        def remap_domain(domain):
+            return {relabel[node] for node in domain}
+
+        for cmd in pattern:
+            if isinstance(cmd, (N, C)):
+                cmd.node = relabel[cmd.node]
+
+            elif isinstance(cmd, M):
+                cmd.node = relabel[cmd.node]
+                cmd.s_domain = remap_domain(cmd.s_domain)
+                cmd.t_domain = remap_domain(cmd.t_domain)
+
+            elif isinstance(cmd, E):
+                u, v = cmd.nodes
+                cmd.nodes = (relabel[u], relabel[v])
+
+            elif isinstance(cmd, (X, Z, S)):
+                cmd.node = relabel[cmd.node]
+                cmd.domain = remap_domain(cmd.domain)
+
+        pattern.input_nodes = [relabel[node] for node in pattern.input_nodes]
+
+        pattern.output_nodes = [relabel[node] for node in pattern.output_nodes]
+
+        return pattern
+
 
 class PatternError(Exception):
     """Exception subclass to handle pattern errors."""
